@@ -3,8 +3,7 @@
 A comprehensive stock market analysis application with dark theme, real-time data, candlestick charts, financial news, and portfolio management.
 
 <p align="center">
-  <img src="Icons/Screenshot1.png" alt="Home Page" width="300" />
-  &nbsp;&nbsp;&nbsp;
+  <img src="Icons/Screenshot1.png" alt="Home Page" width="300" /><br>
   <img src="Icons/Screenshot2.png" alt="Stock Page" width="300" />
 </p>
 
