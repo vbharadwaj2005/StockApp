@@ -8,7 +8,10 @@ A comprehensive stock market analysis application with dark theme, real-time dat
   <img src="Icons/Screenshot2.png" alt="Stock Page" width="300" /><br>
   <img src="Icons/Screenshot3.png" alt="Home Page" width="300" />
   &nbsp;&nbsp;&nbsp;
-  <img src="Icons/Screenshot4.png" alt="Stock Page" width="300" />
+  <img src="Icons/Screenshot4.png" alt="Stock Page" width="300" /><br>
+  <img src="Icons/Screenshot5.png" alt="Home Page" width="300" />
+  &nbsp;&nbsp;&nbsp;
+  <img src="Icons/Screenshot6.png" alt="Stock Page" width="300" />
 </p>
 
 ## Features
@@ -24,5 +27,4 @@ A comprehensive stock market analysis application with dark theme, real-time dat
 ## Technical Features
 - **No API Keys**: Uses free RSS feeds for news
 - **Guest Mode**: Works without database setup
-- **Dark Theme**: Professional black/white/green design
 - **Custom Charts**: Hand-built candlestick visualization
