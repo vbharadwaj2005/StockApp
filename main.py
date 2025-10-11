@@ -1,467 +1,780 @@
-import tkinter
-from tkinter.font import Font
-from PIL import ImageTk, Image
+import sys
+import yfinance as yf
 import mysql.connector as sql
-import yfinance
-import pandas as pd
 import matplotlib.pyplot as plt
-from matplotlib.backends.backend_tkagg import FigureCanvasTkAgg
+from matplotlib.backends.backend_qt5agg import FigureCanvasQTAgg as FigureCanvas
 import mplfinance as mpf
+import pandas as pd
+import requests
+import json
+from datetime import datetime, timedelta
+import feedparser
+import re
+from urllib.parse import quote
+from PyQt5.QtWidgets import (
+    QApplication, QMainWindow, QWidget, QVBoxLayout, QHBoxLayout, QLabel,
+    QLineEdit, QPushButton, QStackedWidget, QComboBox, QMessageBox,
+    QSpacerItem, QSizePolicy, QCompleter, QTabWidget, QGridLayout,
+    QTextEdit, QTableWidget, QTableWidgetItem, QHeaderView, QScrollArea
+)
+from PyQt5.QtGui import QIcon
+from PyQt5.QtCore import Qt, QSize
 
-root = tkinter.Tk()
-root.geometry("640x480")
-root.resizable(width = False, height = False)
-root.title("Stock Market Analysis")
-frame = tkinter.Frame(root)
-frame.pack(expand = True, fill = "both")
-font = Font(size = 14)
-font1 = Font(family = "Comic Sans MS", size = 10)
+class StockMarketApp(QMainWindow):
+    def __init__(self):
+        super().__init__()
+        self.dbConnection = None
+        self.dbCursor = None
+        self.isGuest = True
+        self.currentUserName = "Guest"
+        self.stockSeen = {}
+        self.tickerList = self.getTickerList()
+        self.portfolio = {}
+        self.initWindow()
+        self.applyDarkTheme()
+        self.initDbConnection()
+        self.createHomePage()
+        self.stackedWidget.setCurrentWidget(self.homePage)
 
-connect = sql.connect(host = "localhost", user = "root", passwd = "", db = "stock")
-cursor = connect.cursor()
+    def getTickerList(self):
+        return [
+            "AAPL", "MSFT", "GOOGL", "GOOG", "AMZN", "TSLA", "NVDA", "META", "NFLX", "INTC", "AMD",
+            "ORCL", "ADBE", "CRM", "AVGO", "QCOM", "TXN", "MU", "AMAT", "LRCX", "KLAC", "MRVL",
+            "SNPS", "CDNS", "FTNT", "PANW", "CRWD", "ZS", "OKTA", "DDOG", "NET", "SNOW",
+            "BA", "IBM", "PYPL", "UBER", "LYFT", "DIS", "NKE", "SBUX", "HD", "LOW", "TGT", "COST",
+            "PEP", "KO", "MCD", "JPM", "BAC", "WFC", "C", "GS", "MS", "WMT", "T", "VZ", "PFE",
+            "JNJ", "UNH", "CVS", "ABBV", "MRK", "LLY", "BMY", "GILD", "AMGN", "CVX", "XOM", "COP",
+            "SLB", "HAL", "OXY", "EOG", "PSX", "VLO", "MPC", "KMI", "EPD", "ET", "WMB", "ENPH",
+            "SEDG", "FSLR", "PLUG", "BE", "QS", "LCID", "RIVN", "F", "GM", "STLA", "TM", "HMC",
+            "V", "MA", "AXP", "BRK-A", "BRK-B", "BLK", "SCHW", "SPGI", "ICE", "CME", "NDAQ", "CBOE",
+            "COF", "DFS", "SYF", "ALLY", "SOFI", "AFRM", "SQ", "PYPL", "HOOD", "COIN",
+            "MRNA", "BNTX", "PFE", "JNJ", "REGN", "VRTX", "BIIB", "ILMN", "ISRG", "DXCM", "EW",
+            "SYK", "BSX", "MDT", "ABT", "TMO", "DHR", "A", "BDX", "BAX", "ZBH", "HOLX",
+            "AMZN", "WMT", "TGT", "COST", "HD", "LOW", "TJX", "ROST", "DG", "DLTR", "BBY", "EBAY",
+            "ETSY", "W", "WAYFAIR", "CHWY", "PETS", "LULU", "NKE", "ADDYY", "DECK", "CROX",
+            "DIS", "NFLX", "PARA", "WBD", "CMCSA", "T", "VZ", "TMUS", "S", "CHTR", "DISH",
+            "ROKU", "SPOT", "RBLX", "U", "MTCH", "BMBL", "SNAP", "PINS", "TWTR", "YELP",
+            "NEE", "DUK", "SO", "D", "EXC", "AEP", "XEL", "PEG", "SRE", "PCG", "ED", "ETR",
+            "WEC", "ES", "FE", "AES", "NRG", "VST", "CEG", "CNP", "CMS", "DTE", "NI", "LNT",
+            "AMT", "PLD", "CCI", "EQIX", "PSA", "EXR", "AVB", "EQR", "UDR", "CPT", "MAA", "ESS",
+            "WELL", "VTR", "PEAK", "DOC", "HR", "BXP", "KIM", "REG", "FRT", "SPG", "MAC",
+            "SPY", "QQQ", "DIA", "IWM", "VTI", "VOO", "VEA", "VWO", "EFA", "EEM", "GLD", "SLV",
+            "TLT", "IEF", "LQD", "HYG", "JNK", "XLF", "XLK", "XLE", "XLV", "XLI", "XLP", "XLU",
+            "COIN", "MSTR", "RIOT", "MARA", "HUT", "BITF", "CAN", "HIVE", "ARBK", "BTBT",
+            "BABA", "JD", "PDD", "BIDU", "NTES", "TME", "BILI", "IQ", "VIPS", "WB", "DIDI",
+            "NIO", "XPEV", "LI", "BYD", "TSM", "UMC", "ASX", "ASML", "NVDA", "AMD",
+            "RELIANCE.NS", "TCS.NS", "INFY.NS", "HDFCBANK.NS", "ICICIBANK.NS", "HINDUNILVR.NS",
+            "BHARTIARTL.NS", "KOTAKBANK.NS", "ITC.NS", "LT.NS", "HDFC.NS", "AXISBANK.NS",
+            "MARUTI.NS", "BAJFINANCE.NS", "NTPC.NS", "SBIN.NS", "SUNPHARMA.NS", "ULTRACEMCO.NS",
+            "WIPRO.NS", "HCLTECH.NS", "M&M.NS", "POWERGRID.NS", "TITAN.NS", "ONGC.NS",
+            "ASIANPAINT.NS", "HDFCAMC.NS", "DRREDDY.NS", "DIVISLAB.NS", "TATAMOTORS.NS",
+            "CIPLA.NS", "INDUSINDBK.NS", "HDFCLIFE.NS", "BAJAJ-AUTO.NS", "SHREECEM.NS",
+            "MARICO.NS", "NESTLEIND.NS", "ADANIGREEN.NS", "BAJAJFINSV.NS", "TATACONSUM.NS",
+            "BRITANNIA.NS", "MOTHERSUMI.NS", "GAIL.NS", "HINDALCO.NS", "IOC.NS", "COALINDIA.NS",
+            "TECHM.NS", "HEROMOTOCO.NS", "EICHERMOT.NS", "BPCL.NS", "JSWSTEEL.NS", "TATASTEEL.NS",
+            "ADANIPORTS.NS", "GODREJCP.NS", "DABUR.NS", "COLPAL.NS", "PIDILITIND.NS", "BERGEPAINT.NS",
+            "ASML", "SAP", "ADYEN.AS", "SHOP.TO", "NVO", "UL", "NESN.SW", "ROCHE.SW", "NOVN.SW",
+            "MC.PA", "LVMH.PA", "OR.PA", "SAN.PA", "TTE.PA", "AIR.PA", "BN.PA", "CAP.PA",
+            "VALE", "ITUB", "BBD", "PBR", "ABEV", "SID", "UGP", "ERJ", "AZUL", "GOL",
+            "KB", "LPL", "SHG", "SNP", "PTR", "CEO", "CHL", "CHU", "LFC", "ACH",
+            "GLD", "SLV", "GDX", "GDXJ", "SIL", "PALL", "PPLT", "DBA", "DBC", "USO", "UNG",
+            "FCX", "NEM", "GOLD", "AEM", "KGC", "AU", "EGO", "HMY", "PAAS", "CDE", "HL",
+            "TLRY", "CGC", "ACB", "CRON", "HEXO", "OGI", "SNDL", "CURLF", "GTBIF", "TCNNF",
+            "RIVN", "LCID", "GRAB", "DIDI", "HOOD", "RBLX", "COIN", "ABNB", "DASH", "SNOW",
+            "PLTR", "CRWD", "ZM", "PTON", "NKLA", "SPCE", "OPEN", "WISH", "CLOV", "AMC", "GME"
+        ]
 
-stockSeen = dict(); companyNameText = str()
+    def getCompanyName(self, ticker):
+        company_names = {
+            "AAPL": "Apple Inc", "MSFT": "Microsoft Corporation", "GOOGL": "Alphabet Inc", "GOOG": "Alphabet Inc",
+            "AMZN": "Amazon.com Inc", "TSLA": "Tesla Inc", "NVDA": "NVIDIA Corporation", "META": "Meta Platforms Inc",
+            "NFLX": "Netflix Inc", "INTC": "Intel Corporation", "AMD": "Advanced Micro Devices", "ORCL": "Oracle Corporation",
+            "ADBE": "Adobe Inc", "CRM": "Salesforce Inc", "AVGO": "Broadcom Inc", "QCOM": "Qualcomm Incorporated",
+            "TXN": "Texas Instruments", "MU": "Micron Technology", "AMAT": "Applied Materials", "LRCX": "Lam Research",
+            "BA": "Boeing Company", "IBM": "International Business Machines", "PYPL": "PayPal Holdings",
+            "UBER": "Uber Technologies", "LYFT": "Lyft Inc", "DIS": "Walt Disney Company", "NKE": "Nike Inc",
+            "SBUX": "Starbucks Corporation", "HD": "Home Depot", "LOW": "Lowe's Companies", "TGT": "Target Corporation",
+            "COST": "Costco Wholesale", "PEP": "PepsiCo Inc", "KO": "Coca-Cola Company", "MCD": "McDonald's Corporation",
+            "JPM": "JPMorgan Chase", "BAC": "Bank of America", "WFC": "Wells Fargo", "C": "Citigroup Inc",
+            "GS": "Goldman Sachs", "MS": "Morgan Stanley", "WMT": "Walmart Inc", "T": "AT&T Inc", "VZ": "Verizon Communications",
+            "PFE": "Pfizer Inc", "JNJ": "Johnson & Johnson", "UNH": "UnitedHealth Group", "CVS": "CVS Health",
+            "ABBV": "AbbVie Inc", "MRK": "Merck & Co", "LLY": "Eli Lilly", "BMY": "Bristol Myers Squibb",
+            "GILD": "Gilead Sciences", "AMGN": "Amgen Inc", "CVX": "Chevron Corporation", "XOM": "Exxon Mobil",
+            "V": "Visa Inc", "MA": "Mastercard Inc", "COIN": "Coinbase Global", "HOOD": "Robinhood Markets",
+            "RIVN": "Rivian Automotive", "LCID": "Lucid Group", "F": "Ford Motor Company", "GM": "General Motors",
+            "BABA": "Alibaba Group", "JD": "JD.com Inc", "PDD": "PDD Holdings", "BIDU": "Baidu Inc",
+            "NIO": "NIO Inc", "XPEV": "XPeng Inc", "LI": "Li Auto Inc", "TSM": "Taiwan Semiconductor"
+        }
+        return company_names.get(ticker, ticker)
 
-def login():
-    # Login Page
-    for widgets in frame.winfo_children():
-        widgets.destroy()
-    global bg
-    global personIcon
-    global userNameText
-    global userNameValue
-    global passwordText
-    global show
-    global hide
-    photo = tkinter.PhotoImage(file="Icons/login.png")
-    root.iconphoto(False, photo)
-    cursor.execute("select * from user")
-    a = cursor.fetchall(); u = list(); p = list(); ac = list()
-    for i in a:
-        u.append(i[0]); p.append(i[1]); ac.append(i[2])
-    def check():
-        if userNameText.get() in u and passwordText.get() in p:
-            if ac[u.index(userNameText.get())].lower() == "a":
-                adminHome()
+    def fetchNewsFromFeeds(self, company_name, ticker):
+        try:
+            all_articles = []
+
+            rss_feeds = [
+                f"https://feeds.finance.yahoo.com/rss/2.0/headline?s={ticker}&region=US&lang=en-US",
+                f"https://finance.yahoo.com/rss/headline?s={ticker}",
+                "https://feeds.a.dj.com/rss/RSSMarketsMain.xml",
+                "https://feeds.reuters.com/reuters/businessNews",
+                "https://rss.cnn.com/rss/money_latest.rss",
+                "https://feeds.bloomberg.com/markets/news.rss",
+                "https://www.cnbc.com/id/100003114/device/rss/rss.html",
+                "https://feeds.marketwatch.com/marketwatch/marketpulse/",
+                "https://seekingalpha.com/api/sa/combined/AAPL.xml" if ticker == "AAPL" else f"https://seekingalpha.com/api/sa/combined/{ticker}.xml"
+            ]
+
+            for feed_url in rss_feeds:
+                try:
+                    feed = feedparser.parse(feed_url)
+
+                    for entry in feed.entries[:5]:
+                        title = entry.get('title', '')
+                        description = entry.get('description', '') or entry.get('summary', '')
+                        link = entry.get('link', '')
+                        published = entry.get('published', '')
+
+                        if self.isRelevantNews(title, description, company_name, ticker):
+                            all_articles.append({
+                                'title': title,
+                                'description': self.cleanDescription(description),
+                                'url': link,
+                                'source': {'name': self.getSourceName(feed_url)},
+                                'publishedAt': published
+                            })
+
+                except Exception as e:
+                    continue
+
+            return self.removeDuplicates(all_articles)[:10]
+
+        except Exception as e:
+            return self.fetchGoogleNews(company_name, ticker)
+
+    def fetchGoogleNews(self, company_name, ticker):
+        try:
+            all_articles = []
+
+            search_terms = [
+                f"{company_name} stock",
+                f"{ticker} earnings",
+                f"{ticker} news",
+                f"{company_name} financial"
+            ]
+
+            for term in search_terms:
+                try:
+                    encoded_term = quote(term)
+                    google_news_url = f"https://news.google.com/rss/search?q={encoded_term}&hl=en-US&gl=US&ceid=US:en"
+
+                    feed = feedparser.parse(google_news_url)
+
+                    for entry in feed.entries[:3]:
+                        title = entry.get('title', '')
+                        description = entry.get('description', '') or entry.get('summary', '')
+                        link = entry.get('link', '')
+                        published = entry.get('published', '')
+                        source = entry.get('source', {}).get('title', 'Google News')
+
+                        all_articles.append({
+                            'title': title,
+                            'description': self.cleanDescription(description),
+                            'url': link,
+                            'source': {'name': source},
+                            'publishedAt': published
+                        })
+
+                except Exception as e:
+                    continue
+
+            return self.removeDuplicates(all_articles)[:10]
+
+        except Exception as e:
+            return self.fetchYahooFinanceNews(ticker)
+
+    def fetchYahooFinanceNews(self, ticker):
+        try:
+            all_articles = []
+
+            yahoo_urls = [
+                f"https://feeds.finance.yahoo.com/rss/2.0/headline?s={ticker}&region=US&lang=en-US",
+                f"https://finance.yahoo.com/quote/{ticker}/news",
+                "https://feeds.finance.yahoo.com/rss/2.0/headline?s=^GSPC&region=US&lang=en-US"
+            ]
+
+            for url in yahoo_urls:
+                try:
+                    if url.endswith('/news'):
+                        continue
+
+                    feed = feedparser.parse(url)
+
+                    for entry in feed.entries[:5]:
+                        title = entry.get('title', '')
+                        description = entry.get('description', '') or entry.get('summary', '')
+                        link = entry.get('link', '')
+                        published = entry.get('published', '')
+
+                        all_articles.append({
+                            'title': title,
+                            'description': self.cleanDescription(description),
+                            'url': link,
+                            'source': {'name': 'Yahoo Finance'},
+                            'publishedAt': published
+                        })
+
+                except Exception as e:
+                    continue
+
+            return self.removeDuplicates(all_articles)[:10]
+
+        except Exception as e:
+            return []
+
+    def isRelevantNews(self, title, description, company_name, ticker):
+        text = f"{title} {description}".lower()
+        company_lower = company_name.lower()
+        ticker_lower = ticker.lower()
+
+        keywords = [ticker_lower, company_lower]
+
+        company_words = company_lower.split()
+        if len(company_words) > 1:
+            keywords.extend(company_words)
+
+        return any(keyword in text for keyword in keywords)
+
+    def cleanDescription(self, description):
+        if not description:
+            return ""
+
+        clean_text = re.sub(r'<[^>]+>', '', description)
+        clean_text = re.sub(r'\s+', ' ', clean_text)
+        clean_text = clean_text.strip()
+
+        return clean_text[:300] + "..." if len(clean_text) > 300 else clean_text
+
+    def getSourceName(self, feed_url):
+        if 'yahoo' in feed_url:
+            return 'Yahoo Finance'
+        elif 'reuters' in feed_url:
+            return 'Reuters'
+        elif 'bloomberg' in feed_url:
+            return 'Bloomberg'
+        elif 'cnbc' in feed_url:
+            return 'CNBC'
+        elif 'marketwatch' in feed_url:
+            return 'MarketWatch'
+        elif 'seekingalpha' in feed_url:
+            return 'Seeking Alpha'
+        elif 'cnn' in feed_url:
+            return 'CNN Business'
+        elif 'wsj' in feed_url or 'dj.com' in feed_url:
+            return 'Wall Street Journal'
+        else:
+            return 'Financial News'
+
+    def removeDuplicates(self, articles):
+        seen_titles = set()
+        unique_articles = []
+
+        for article in articles:
+            title = article.get('title', '').lower()
+            if title and title not in seen_titles:
+                seen_titles.add(title)
+                unique_articles.append(article)
+
+        return unique_articles
+
+    def initWindow(self):
+        self.setWindowTitle("Stock Market Viewer")
+        self.showMaximized()
+        self.centralWidgetObj = QWidget()
+        self.setCentralWidget(self.centralWidgetObj)
+        self.mainLayout = QVBoxLayout(self.centralWidgetObj)
+        self.stackedWidget = QStackedWidget()
+        self.mainLayout.addWidget(self.stackedWidget)
+
+    def initDbConnection(self):
+        try:
+            self.dbConnection = sql.connect(host="localhost", user="root", passwd="", db="stock")
+            self.dbCursor = self.dbConnection.cursor()
+            self.isGuest = False
+        except sql.Error:
+            self.isGuest = True
+
+    def applyDarkTheme(self):
+        self.setStyleSheet("""
+            QMainWindow { background-color: #000000; }
+            QWidget { background-color: #000000; color: #FFFFFF; font-family: 'Segoe UI'; font-size: 32px; }
+            QLabel { color: #FFFFFF; font-size: 35px; }
+            QLineEdit {
+                border: 1px solid #FFFFFF; padding: 18px; font-size: 32px;
+                border-radius: 14px; background-color: #111111; color: #FFFFFF;
+            }
+            QPushButton {
+                background-color: #111111; color: #FFFFFF; border: 1px solid #FFFFFF;
+                padding: 22px; font-size: 35px; border-radius: 14px; min-height: 90px;
+            }
+            QPushButton:hover { background-color: #1C1C1C; }
+            QComboBox {
+                border: 1px solid #FFFFFF; padding: 18px; background-color: #111111;
+                color: #FFFFFF; font-size: 32px; border-radius: 14px;
+            }
+            QMessageBox { background-color: #000000; color: #FFFFFF; font-size: 32px; }
+            QTabWidget::pane { border: none; }
+            QTabBar::tab {
+                background: #000000; color: #FFFFFF; padding: 22px;
+                border: none; border-bottom: none; font-size: 32px;
+            }
+            QTabBar::tab:selected { background: #1C1C1C; }
+            QTableWidget { border: 1px solid #FFFFFF; gridline-color: #FFFFFF; font-size: 30px; }
+            QHeaderView::section { background-color: #111111; color: #FFFFFF; padding: 10px; border: 1px solid #FFFFFF; font-size: 30px; }
+        """)
+
+    def clearLayout(self, layout):
+        if layout:
+            while layout.count():
+                item = layout.takeAt(0)
+                widget = item.widget()
+                if widget:
+                    widget.deleteLater()
+
+    def createHomePage(self):
+        self.homePage = QWidget()
+        mainLayout = QVBoxLayout(self.homePage)
+        mainLayout.setContentsMargins(90, 36, 90, 36)
+        mainLayout.setSpacing(36)
+        headerLayout = QHBoxLayout()
+
+        profileIcon = QLabel()
+        profileIcon.setPixmap(QIcon("Icons/profile.svg").pixmap(72, 72))
+        headerLayout.addWidget(profileIcon)
+
+        welcomeLabel = QLabel(f"Welcome, {self.currentUserName}")
+        welcomeLabel.setStyleSheet("font-size: 55px; font-weight: bold;")
+        headerLayout.addWidget(welcomeLabel)
+
+        headerLayout.addSpacerItem(QSpacerItem(72, 36, QSizePolicy.Expanding, QSizePolicy.Minimum))
+        recentsButton = self.createIconButton("Icons/history.svg", 72)
+        recentsButton.clicked.connect(self.showRecentsUI)
+        searchButton = self.createIconButton("Icons/search.svg", 72)
+        searchButton.clicked.connect(self.showSearchUI)
+        headerLayout.addWidget(recentsButton)
+        headerLayout.addWidget(searchButton)
+
+        self.pageContentLayout = QVBoxLayout()
+        self.pageContentLayout.setAlignment(Qt.AlignCenter)
+        
+        mainLayout.addLayout(headerLayout)
+        mainLayout.addLayout(self.pageContentLayout)
+        self.stackedWidget.addWidget(self.homePage)
+        self.showSearchUI()
+
+    def createIconButton(self, iconPath, size=72):
+        button = QPushButton()
+        button.setIcon(QIcon(iconPath))
+        button.setIconSize(QSize(size, size))
+        button.setFixedSize(size + 36, size + 36)
+        button.setStyleSheet("border: none; background-color: transparent;")
+        return button
+
+    def showSearchUI(self):
+        self.clearLayout(self.pageContentLayout)
+        searchWidget = QWidget()
+        searchLayout = QVBoxLayout(searchWidget)
+        searchWidget.setMaximumWidth(600)
+        titleLabel = QLabel("Search Stock")
+        titleLabel.setAlignment(Qt.AlignCenter)
+        titleLabel.setStyleSheet("font-size: 65px; font-weight: bold;")
+        self.companyInput = QLineEdit()
+        self.companyInput.setPlaceholderText("Type a company ticker (e.g., AAPL)")
+        completer = QCompleter(self.tickerList)
+        completer.setCaseSensitivity(Qt.CaseInsensitive)
+        completer.setFilterMode(Qt.MatchContains)
+        self.companyInput.setCompleter(completer)
+        self.dataTypeCombo = QComboBox()
+        self.dataTypeCombo.addItems(["OHLC", "Open", "High", "Low", "Close", "Volume"])
+        self.timePeriodCombo = QComboBox()
+        self.timePeriodCombo.addItems(["7d", "1mo", "6mo", "1y", "2y", "5y", "max"])
+        self.timePeriodCombo.setCurrentText("1y")
+        submitButton = QPushButton("Analyse Stock")
+        submitButton.setStyleSheet("font-size: 42px; font-weight: bold;")
+        submitButton.clicked.connect(self.searchStock)
+        searchLayout.addWidget(titleLabel)
+        searchLayout.addWidget(self.companyInput)
+        searchLayout.addWidget(self.dataTypeCombo)
+        searchLayout.addWidget(self.timePeriodCombo)
+        searchLayout.addWidget(submitButton)
+        self.pageContentLayout.addWidget(searchWidget)
+
+    def searchStock(self):
+        company = self.companyInput.text().upper()
+        dataType = self.dataTypeCombo.currentText()
+        timePeriod = self.timePeriodCombo.currentText()
+        if not company:
+            QMessageBox.warning(self, "Input Error", "Please enter a company ticker.")
+            return
+        self.stockSeen[company] = [dataType, timePeriod]
+        self.createStockPage(company, dataType, timePeriod)
+
+    def createStockPage(self, company, dataType, timePeriod):
+        stockPage = QWidget()
+        layout = QVBoxLayout(stockPage)
+        headerLayout = QHBoxLayout()
+        backButton = self.createIconButton("Icons/back.svg", 72)
+        backButton.clicked.connect(lambda: self.stackedWidget.setCurrentWidget(self.homePage))
+        titleLabel = QLabel(f"{company} - {dataType}")
+        titleLabel.setStyleSheet("font-size: 65px; font-weight: bold;")
+        headerLayout.addWidget(backButton)
+        headerLayout.addWidget(titleLabel)
+        layout.addLayout(headerLayout)
+
+        try:
+            stock = yf.Ticker(company)
+            info = stock.info
+            
+            tabWidget = QTabWidget()
+            
+            summaryTab = QWidget()
+            summaryLayout = QVBoxLayout(summaryTab)
+            detailsText = (
+                f"<b>{info.get('longName', 'N/A')} ({info.get('symbol', 'N/A')})</b><br>"
+                f"Sector: {info.get('sector', 'N/A')} | Industry: {info.get('industry', 'N/A')}<br>"
+                f"Market Cap: {info.get('marketCap', 'N/A'):,} | P/E Ratio: {info.get('trailingPE', 'N/A')}<br>"
+                f"Previous Close: {info.get('previousClose', 'N/A')} | 52 Week High: {info.get('fiftyTwoWeekHigh', 'N/A')} | 52 Week Low: {info.get('fiftyTwoWeekLow', 'N/A')}<br>"
+                f"Recommendation: {info.get('recommendationKey', 'N/A').capitalize()}<br><br>"
+                f"{info.get('longBusinessSummary', 'N/A')}"
+            )
+            summaryLabel = QLabel(detailsText)
+            summaryLabel.setWordWrap(True)
+            summaryLayout.addWidget(summaryLabel)
+            tabWidget.addTab(summaryTab, "Summary")
+
+            chartTab = self.createChartTab(stock, dataType, timePeriod)
+            tabWidget.addTab(chartTab, "Chart")
+
+            financialsTab = self.createFinancialsTab(stock)
+            tabWidget.addTab(financialsTab, "Financials")
+            
+            newsTab = self.createNewsTab(stock)
+            tabWidget.addTab(newsTab, "News")
+
+            layout.addWidget(tabWidget)
+
+        except Exception as e:
+            errorLabel = QLabel(f"Could not retrieve data for {company}. Error: {e}")
+            errorLabel.setStyleSheet("color: red;")
+            layout.addWidget(errorLabel)
+        
+        self.stackedWidget.addWidget(stockPage)
+        self.stackedWidget.setCurrentWidget(stockPage)
+
+    def createChartTab(self, stock, dataType, timePeriod):
+        widget = QWidget()
+        layout = QVBoxLayout(widget)
+        df = stock.history(period=timePeriod)
+        df.index.name = 'Date'
+
+        fig = plt.figure(figsize=(12, 6))
+        fig.patch.set_facecolor('#000000')
+
+        if dataType == "OHLC":
+            ax = fig.add_subplot(111)
+            ax.set_facecolor('#000000')
+
+            from matplotlib.patches import Rectangle
+            from matplotlib.lines import Line2D
+
+            for i, (date, row) in enumerate(df.iterrows()):
+                open_price = row['Open']
+                high_price = row['High']
+                low_price = row['Low']
+                close_price = row['Close']
+
+                color = 'green' if close_price >= open_price else 'red'
+
+                ax.plot([i, i], [low_price, high_price], color=color, linewidth=1)
+
+                body_height = abs(close_price - open_price)
+                body_bottom = min(open_price, close_price)
+                rect = Rectangle((i-0.3, body_bottom), 0.6, body_height,
+                               facecolor=color, edgecolor=color, alpha=0.8)
+                ax.add_patch(rect)
+
+            ax.set_xlabel("Date", color='white', fontsize=20)
+            ax.set_ylabel("Price", color='white', fontsize=20)
+            ax.set_title("OHLC Candlestick Chart", color='white', fontsize=22)
+
+            step = max(1, len(df) // 10)
+            ax.set_xticks(range(0, len(df), step))
+            ax.set_xticklabels([df.index[i].strftime('%Y-%m-%d') for i in range(0, len(df), step)],
+                             rotation=45, color='white', fontsize=16)
+
+            ax.spines['bottom'].set_color('white')
+            ax.spines['top'].set_color('white')
+            ax.spines['right'].set_color('white')
+            ax.spines['left'].set_color('white')
+            ax.tick_params(axis='x', colors='white', labelsize=24)
+            ax.tick_params(axis='y', colors='white', labelsize=24)
+            ax.yaxis.label.set_color('white')
+            ax.xaxis.label.set_color('white')
+            fig.tight_layout()
+        else:
+            ax = fig.add_subplot(111, xlabel="Date", ylabel="Value")
+            ax.set_facecolor('#000000')
+            ax.plot(df.index, df[dataType], color='cyan', linewidth=1.5)
+            plt.xticks(rotation=15)
+
+            ax.spines['bottom'].set_color('white')
+            ax.spines['top'].set_color('white')
+            ax.spines['right'].set_color('white')
+            ax.spines['left'].set_color('white')
+            ax.tick_params(axis='x', colors='white', labelsize=18)
+            ax.tick_params(axis='y', colors='white', labelsize=18)
+            ax.yaxis.label.set_color('white')
+            ax.xaxis.label.set_color('white')
+            fig.tight_layout()
+
+        canvas = FigureCanvas(fig)
+        layout.addWidget(canvas)
+        return widget
+
+    def createFinancialsTab(self, stock):
+        widget = QWidget()
+        layout = QVBoxLayout(widget)
+        
+        financials = stock.financials
+        balanceSheet = stock.balance_sheet
+        cashflow = stock.cashflow
+
+        if not financials.empty:
+            layout.addWidget(QLabel("Income Statement (Annual)"))
+            layout.addWidget(self.createTableFromDf(financials))
+        if not balanceSheet.empty:
+            layout.addWidget(QLabel("Balance Sheet (Annual)"))
+            layout.addWidget(self.createTableFromDf(balanceSheet))
+        if not cashflow.empty:
+            layout.addWidget(QLabel("Cash Flow (Annual)"))
+            layout.addWidget(self.createTableFromDf(cashflow))
+            
+        return widget
+
+    def createTableFromDf(self, df):
+        table = QTableWidget()
+        df = df.fillna('N/A')
+        table.setRowCount(df.shape[0])
+        table.setColumnCount(df.shape[1])
+        table.setHorizontalHeaderLabels(df.columns.astype(str))
+        table.setVerticalHeaderLabels(df.index)
+        for i in range(df.shape[0]):
+            for j in range(df.shape[1]):
+                table.setItem(i, j, QTableWidgetItem(str(df.iloc[i, j])))
+        table.horizontalHeader().setSectionResizeMode(QHeaderView.Stretch)
+        return table
+
+    def createNewsTab(self, stock):
+        widget = QWidget()
+        layout = QVBoxLayout(widget)
+
+        try:
+            ticker = stock.ticker
+            company_name = self.getCompanyName(ticker)
+
+            loadingLabel = QLabel(f"Loading latest news for {company_name}...")
+            loadingLabel.setStyleSheet("font-size: 32px; color: #888; text-align: center; padding: 20px;")
+            loadingLabel.setAlignment(Qt.AlignCenter)
+            layout.addWidget(loadingLabel)
+
+            QApplication.processEvents()
+
+            articles = self.fetchNewsFromFeeds(company_name, ticker)
+
+            layout.removeWidget(loadingLabel)
+            loadingLabel.deleteLater()
+
+            if articles and len(articles) > 0:
+                scrollArea = QScrollArea()
+                scrollWidget = QWidget()
+                scrollLayout = QVBoxLayout(scrollWidget)
+
+                headerLabel = QLabel(f"Latest News for {company_name} ({ticker})")
+                headerLabel.setStyleSheet("font-size: 36px; color: #4CAF50; font-weight: bold; margin: 15px; text-align: center;")
+                headerLabel.setAlignment(Qt.AlignCenter)
+                scrollLayout.addWidget(headerLabel)
+
+                for i, article in enumerate(articles):
+                    try:
+                        title = article.get('title', 'No Title')
+                        description = article.get('description', '')
+                        url = article.get('url', '#')
+                        source = article.get('source', {}).get('name', 'Unknown Source')
+                        published = article.get('publishedAt', '')
+
+                        if published:
+                            try:
+                                if 'GMT' in published or 'UTC' in published:
+                                    published = published.split(',')[1].strip() if ',' in published else published
+                                    published = published.split(' GMT')[0].strip() if ' GMT' in published else published
+                                    published = published.split(' UTC')[0].strip() if ' UTC' in published else published
+                                else:
+                                    pub_date = datetime.fromisoformat(published.replace('Z', '+00:00'))
+                                    published = pub_date.strftime('%Y-%m-%d %H:%M')
+                            except:
+                                published = published[:16] if len(published) > 16 else published
+
+                        articleWidget = QWidget()
+                        articleLayout = QVBoxLayout(articleWidget)
+                        articleWidget.setStyleSheet("border: 2px solid #333; margin: 10px; padding: 20px; border-radius: 12px; background-color: #111;")
+
+                        titleLabel = QLabel(f"<a href='{url}' style='color: #4CAF50; text-decoration: none; font-weight: bold;'>{title}</a>")
+                        titleLabel.setOpenExternalLinks(True)
+                        titleLabel.setWordWrap(True)
+                        titleLabel.setStyleSheet("font-size: 32px; margin-bottom: 10px;")
+
+                        metaLabel = QLabel(f"📰 {source} | 📅 {published}")
+                        metaLabel.setStyleSheet("font-size: 26px; color: #888; margin-bottom: 10px;")
+
+                        if description and description.strip():
+                            descLabel = QLabel(description)
+                            descLabel.setWordWrap(True)
+                            descLabel.setStyleSheet("font-size: 28px; color: #CCC; margin-bottom: 15px; line-height: 1.4;")
+                            articleLayout.addWidget(descLabel)
+
+                        readMoreLabel = QLabel(f"<a href='{url}' style='color: #2196F3; text-decoration: underline;'>Read Full Article →</a>")
+                        readMoreLabel.setOpenExternalLinks(True)
+                        readMoreLabel.setStyleSheet("font-size: 24px; margin-top: 10px;")
+
+                        articleLayout.addWidget(titleLabel)
+                        articleLayout.addWidget(metaLabel)
+                        articleLayout.addWidget(readMoreLabel)
+
+                        scrollLayout.addWidget(articleWidget)
+
+                    except Exception as e:
+                        continue
+
+                scrollArea.setWidget(scrollWidget)
+                scrollArea.setWidgetResizable(True)
+                scrollArea.setStyleSheet("border: none;")
+                layout.addWidget(scrollArea)
+
             else:
-                home()
+                noNewsLabel = QLabel(f"📰 No recent news found for {company_name} ({ticker})\n\n🔍 This could be because:\n• Limited recent news coverage for this stock\n• RSS feeds temporarily unavailable\n• Network connectivity issues\n\n💡 Try:\n• Checking major financial websites manually\n• Searching for '{ticker}' on Google News\n• Looking at broader market news")
+                noNewsLabel.setWordWrap(True)
+                noNewsLabel.setStyleSheet("font-size: 30px; color: #888; text-align: center; padding: 30px; line-height: 1.5;")
+                noNewsLabel.setAlignment(Qt.AlignCenter)
+                layout.addWidget(noNewsLabel)
+
+        except Exception as e:
+            errorLabel = QLabel(f"❌ Error loading news for {ticker}\n\n{str(e)}\n\n🔧 Please check your internet connection and try again.\n\n💡 You can also search for '{ticker} news' manually on financial websites.")
+            errorLabel.setWordWrap(True)
+            errorLabel.setStyleSheet("font-size: 30px; color: #FF6B6B; text-align: center; padding: 30px; line-height: 1.5;")
+            errorLabel.setAlignment(Qt.AlignCenter)
+            layout.addWidget(errorLabel)
+
+        return widget
+        
+    def showPortfolioUI(self):
+        self.clearLayout(self.pageContentLayout)
+        portfolioWidget = QWidget()
+        layout = QVBoxLayout(portfolioWidget)
+        title = QLabel("My Portfolio")
+        title.setStyleSheet("font-size: 65px; font-weight: bold;")
+        layout.addWidget(title)
+
+        addStockLayout = QHBoxLayout()
+        self.portfolioTickerInput = QLineEdit()
+        self.portfolioTickerInput.setPlaceholderText("Ticker")
+        self.portfolioQtyInput = QLineEdit()
+        self.portfolioQtyInput.setPlaceholderText("Quantity")
+        self.portfolioPriceInput = QLineEdit()
+        self.portfolioPriceInput.setPlaceholderText("Purchase Price")
+        addStockButton = QPushButton("Add Stock")
+        addStockButton.clicked.connect(self.addStockToPortfolio)
+        addStockLayout.addWidget(self.portfolioTickerInput)
+        addStockLayout.addWidget(self.portfolioQtyInput)
+        addStockLayout.addWidget(self.portfolioPriceInput)
+        addStockLayout.addWidget(addStockButton)
+        layout.addLayout(addStockLayout)
+        
+        self.portfolioTable = QTableWidget()
+        self.portfolioTable.setColumnCount(6)
+        self.portfolioTable.setHorizontalHeaderLabels(["Ticker", "Quantity", "Purchase Price", "Current Price", "Total Value", "P/L"])
+        layout.addWidget(self.portfolioTable)
+        self.updatePortfolioTable()
+
+        self.pageContentLayout.addWidget(portfolioWidget)
+        
+    def addStockToPortfolio(self):
+        ticker = self.portfolioTickerInput.text().upper()
+        qty = self.portfolioQtyInput.text()
+        price = self.portfolioPriceInput.text()
+
+        if ticker and qty and price:
+            try:
+                self.portfolio[ticker] = {'quantity': float(qty), 'price': float(price)}
+                self.updatePortfolioTable()
+                self.portfolioTickerInput.clear()
+                self.portfolioQtyInput.clear()
+                self.portfolioPriceInput.clear()
+            except ValueError:
+                QMessageBox.warning(self, "Input Error", "Quantity and Price must be numbers.")
         else:
-            tkinter.Label(frame, text = "Incorrect User Name Or Password", bg = "#dcdcdc", fg = "red", font = font1).place(x = 220, y = 260)
-            tkinter.Button(frame, text = "Forgot Password",  bg = "#dcdcdc", fg = "red", font = font1, borderwidth = 0, cursor = "hand2", command = forgot).place(x = 280, y = 285)
-            tkinter.Button(frame, text = "Do You Want To Create An Account", bg = "#dcdcdc", font = font1, padx = 8, pady = 3, cursor = "hand2", command = signup).place(x = 205, y = 320)
-    def my_show():
-        if(seeText.get() == "1"):
-            passwordText.config(show="")
-            see.configure(image = hide)
-            seeText.set("0")
+            QMessageBox.warning(self, "Input Error", "Please fill all fields.")
+            
+    def updatePortfolioTable(self):
+        self.portfolioTable.setRowCount(len(self.portfolio))
+        totalPortfolioValue = 0
+        totalPortfolioPL = 0
+        row = 0
+        for ticker, data in self.portfolio.items():
+            stock = yf.Ticker(ticker)
+            currentPrice = stock.history(period="1d")['Close'].iloc[-1]
+            quantity = data['quantity']
+            purchasePrice = data['price']
+            totalValue = currentPrice * quantity
+            pl = (currentPrice - purchasePrice) * quantity
+            
+            totalPortfolioValue += totalValue
+            totalPortfolioPL += pl
+
+            self.portfolioTable.setItem(row, 0, QTableWidgetItem(ticker))
+            self.portfolioTable.setItem(row, 1, QTableWidgetItem(str(quantity)))
+            self.portfolioTable.setItem(row, 2, QTableWidgetItem(f"{purchasePrice:.2f}"))
+            self.portfolioTable.setItem(row, 3, QTableWidgetItem(f"{currentPrice:.2f}"))
+            self.portfolioTable.setItem(row, 4, QTableWidgetItem(f"{totalValue:.2f}"))
+            itemPL = QTableWidgetItem(f"{pl:.2f}")
+            itemPL.setForeground(Qt.green if pl >= 0 else Qt.red)
+            self.portfolioTable.setItem(row, 5, itemPL)
+            row += 1
+        
+        self.portfolioTable.resizeColumnsToContents()
+
+    def showRecentsUI(self):
+        self.clearLayout(self.pageContentLayout)
+        recentsWidget = QWidget()
+        recentsLayout = QVBoxLayout(recentsWidget)
+        titleLabel = QLabel("Recent Analyses")
+        titleLabel.setStyleSheet("font-size: 65px; font-weight: bold;")
+        recentsLayout.addWidget(titleLabel)
+        if not self.stockSeen:
+            recentsLayout.addWidget(QLabel("No recent analyses."))
         else:
-            passwordText.config(show="*")
-            see.configure(image = show)
-            seeText.set("1")
-    bg = ImageTk.PhotoImage(Image.open("Icons/bg.jpg"))
-    tkinter.Label(frame, image = bg, height = 640, width = 450).pack(expand = True, fill = "both")
-    tkinter.Frame(frame, height = 300, width = 290, bg = "#dcdcdc", borderwidth = "2", highlightbackground = "black",  relief = "raised").place(x = 180, y = 70)
-    personIcon = tkinter.PhotoImage(file = "Icons/person.png", height = 40, width = 40)
-    tkinter.Label(frame, image = personIcon, bg = "#dcdcdc").place(x = 220, y = 90)
-    tkinter.Label(frame, text = "Login Page", bg = "#dcdcdc", font = font).place(x = 280, y = 100)
-    tkinter.Label(frame, text = "User Name", bg = "#dcdcdc", font = font1).place(x = 220, y = 150)
-    userNameValue = tkinter.StringVar()
-    userNameText = tkinter.Entry(frame, width = 20, textvariable = userNameValue)
-    userNameText.place(x = 300, y = 150)
-    tkinter.Label(frame, text = "Password", bg = "#dcdcdc", font = font1).place(x = 220, y = 180)
-    passwordText = tkinter.Entry(frame, width = 20, show = "*")
-    passwordText.place(x = 300, y = 180)
-    show = tkinter.PhotoImage(file = "Icons/show.png")
-    hide = tkinter.PhotoImage(file = "Icons/hide.png")
-    seeText = tkinter.StringVar(value = "1")
-    see = tkinter.Button(frame, image = show, height = 20, width = 20, bg = "#dcdcdc", borderwidth = 0, textvariable = seeText, command = my_show)
-    see.place(x = 430, y = 180)
-    tkinter.Button(frame, text = "Submit", bg = "#dcdcdc", font = font1, padx = 8, pady = 3, cursor = "hand2", command = check).place(x = 290, y = 220)
+            for company, details in self.stockSeen.items():
+                label = QLabel(f"{company} — {details[0]} over {details[1]}")
+                recentsLayout.addWidget(label)
+            clearHistoryButton = QPushButton("Clear History")
+            clearHistoryButton.setStyleSheet("font-weight: bold; border: none; background-color: black;")
+            clearHistoryButton.clicked.connect(self.clearHistory)
+            recentsLayout.addWidget(clearHistoryButton)
+        self.pageContentLayout.addWidget(recentsWidget)
 
-def forgot():
-    # Forgot Password Page
-    for widgets in frame.winfo_children():
-        widgets.destroy()
-    global bg
-    global personIcon
-    global backIcon
-    global userNameText
-    global passwordText
-    global retypePasswordText
-    global show
-    global hide
-    photo = tkinter.PhotoImage(file="Icons/login.png")
-    root.iconphoto(False, photo)
-    def check():
-        cursor.execute("select id from user")
-        a = cursor.fetchall(); u = list()
-        for i in a:
-            u.append(i[0])
-        if userNameText.get() == "":
-            tkinter.Label(frame, text = "     Please Enter User Name      ", bg = "#dcdcdc", fg = "red", font = font1).place(x = 225, y = 315)
-        elif passwordText.get() == "":
-            tkinter.Label(frame, text = "      Please Enter Password      ", bg = "#dcdcdc", fg = "red", font = font1).place(x = 225, y = 315)
-        elif passwordText.get() != retypePasswordText.get():
-            tkinter.Label(frame, text = "        Password Not Same        ", bg = "#dcdcdc", fg = "red", font = font1).place(x = 225, y = 315)
-        elif userNameText.get() not in u:
-            tkinter.Label(frame, text = "       User Name Not Found       ", bg = "#dcdcdc", fg = "red", font = font1).place(x = 225, y = 315)
-        else:
-            cursor.execute("update user set pwd = '" + passwordText.get() + "' where id like'" + userNameText.get() + "'")
-            connect.commit()
-            login()
-    def my_show():
-        if(seeText.get() == "1"):
-            passwordText.config(show = "")
-            retypePasswordText.config(show = "")
-            see.configure(image = hide)
-            seeText.set("0")
-        else:
-            passwordText.config(show = "*")
-            retypePasswordText.config(show = "*")
-            see.configure(image = show)
-            seeText.set("1")
-    bg = ImageTk.PhotoImage(Image.open("Icons/bg.jpg"))
-    tkinter.Label(frame, image = bg, height = 640, width = 480, borderwidth = 1).pack(expand = True, fill = "both")
-    backIcon = tkinter.PhotoImage(file = "Icons/back.png")
-    tkinter.Button(frame, image = backIcon, height = 40, width = 40, bg = "#dcdcdc", cursor = "hand2", command = login).place(x = 10, y = 10)
-    tkinter.Frame(frame, height = 300, width = 290, bg = "#dcdcdc", borderwidth = "2", highlightbackground = "black",  relief = "raised").place(x = 180, y = 70)
-    personIcon = tkinter.PhotoImage(file = "Icons/person.png", height = 40, width = 40)
-    tkinter.Label(frame, image = personIcon, bg = "#dcdcdc").place(x = 220, y = 90)
-    tkinter.Label(frame, text = "Change Password", bg = "#dcdcdc", font = font).place(x = 270, y = 100)
-    tkinter.Label(frame, text = "User Name", bg = "#dcdcdc", font = font1).place(x = 220, y = 150)
-    userNameText = tkinter.Entry(frame, width = 20)
-    userNameText.place(x = 300, y = 150)
-    tkinter.Label(frame, text = "Password", bg = "#dcdcdc", font = font1).place(x = 220, y = 180)
-    passwordText = tkinter.Entry(frame, width = 20, show = "*")
-    passwordText.place(x = 300, y = 180)
-    tkinter.Label(frame, text = "Retype Password", bg = "#dcdcdc", font = font1).place(x = 190, y = 210)
-    retypePasswordText = tkinter.Entry(frame, width = 20, show = "*")
-    retypePasswordText.place(x = 300, y = 210)
-    show = tkinter.PhotoImage(file = "Icons/show.png")
-    hide = tkinter.PhotoImage(file = "Icons/hide.png")
-    seeText = tkinter.StringVar(value = "1")
-    see = tkinter.Button(frame, image = show, height = 20, width = 20, bg = "#dcdcdc", borderwidth = 0, textvariable = seeText, command = my_show)
-    see.place(x = 430, y = 180)
-    tkinter.Button(frame, text = "Submit", bg = "#dcdcdc", font = font1, padx = 8, pady = 3, cursor = "hand2", command = check).place(x = 290, y = 260)
+    def clearHistory(self):
+        self.stockSeen.clear()
+        self.showRecentsUI()
 
-def signup():
-    # Signup Page
-    for widgets in frame.winfo_children():
-        widgets.destroy()
-    global bg
-    global personIcon
-    global backIcon
-    global userNameText
-    global show
-    global hide
-    global passwordText
-    global retypePasswordText
-    global accountTypeText
-    photo = tkinter.PhotoImage(file = "Icons/login.png")
-    root.iconphoto(False, photo)
-    def check():
-        if userNameText.get() == "":
-            tkinter.Label(frame, text = "     Please Enter User Name          ", bg = "#dcdcdc", fg = "red", font = font1).place(x = 225, y = 325)
-        elif passwordText.get() == "":
-            tkinter.Label(frame, text = "      Please Enter Password          ", bg = "#dcdcdc", fg = "red", font = font1).place(x = 225, y = 325)
-        elif len(passwordText.get()) < 8:
-            tkinter.Label(frame, text = "Please Enter A Stronger Password", bg = "#dcdcdc", fg = "red", font = font1).place(x = 225, y = 325)
-        elif accountTypeText.get() == "":
-            tkinter.Label(frame, text = "     Please Enter Account Type       ", bg = "#dcdcdc", fg = "red", font = font1).place(x = 225, y = 325)
-        elif len(accountTypeText.get()) > 1:
-            tkinter.Label(frame, text = "Account Type Should Be Of Len 1", bg = "#dcdcdc", fg = "red", font = font1).place(x = 225, y = 325)
-        elif passwordText.get() != retypePasswordText.get():
-            tkinter.Label(frame, text = "        Password Not Same            ", bg = "#dcdcdc", fg = "red", font = font1).place(x = 225, y = 325)
-        else:
-            cursor.execute("insert into user values('" + userNameText.get() + "','" + passwordText.get() + "','" + accountTypeText.get() + "', '')")
-            connect.commit()
-            login()
-    def my_show():
-        if (seeText.get() == "1"):
-            passwordText.config(show="")
-            retypePasswordText.config(show="")
-            see.configure(image=hide)
-            seeText.set("0")
-        else:
-            passwordText.config(show="*")
-            retypePasswordText.config(show="*")
-            see.configure(image=show)
-            seeText.set("1")
-    bg = ImageTk.PhotoImage(Image.open("Icons/bg.jpg"))
-    tkinter.Label(frame, image = bg, height = 640, width = 480, borderwidth = 1).pack(expand = True, fill = "both")
-    backIcon = tkinter.PhotoImage(file = "Icons/back.png")
-    tkinter.Button(frame, image = backIcon, height = 40, width = 40, bg = "#dcdcdc", cursor = "hand2", command = login).place(x = 10, y = 10)
-    tkinter.Frame(frame, height = 300, width = 290, bg = "#dcdcdc", borderwidth = "2", highlightbackground = "black",  relief = "raised").place(x = 180, y = 70)
-    personIcon = tkinter.PhotoImage(file = "Icons/person.png", height = 40, width = 40)
-    tkinter.Label(frame, image = personIcon, bg = "#dcdcdc").place(x = 220, y = 90)
-    tkinter.Label(frame, text = "Sign Up Page", bg = "#dcdcdc", font = font).place(x = 270, y = 100)
-    tkinter.Label(frame, text = "User Name", bg = "#dcdcdc", font = font1).place(x = 220, y = 150)
-    userNameText = tkinter.Entry(frame, width = 20)
-    userNameText.place(x = 300, y = 150)
-    tkinter.Label(frame, text = "Password", bg = "#dcdcdc", font = font1).place(x = 220, y = 180)
-    show = tkinter.PhotoImage(file = "Icons/show.png")
-    hide = tkinter.PhotoImage(file = "Icons/hide.png")
-    passwordText = tkinter.Entry(frame, width = 20, show = "*")
-    passwordText.place(x = 300, y = 180)
-    tkinter.Label(frame, text = "Retype Password", bg = "#dcdcdc", font = font1).place(x = 190, y = 210)
-    retypePasswordText = tkinter.Entry(frame, width = 20, show = "*")
-    retypePasswordText.place(x = 300, y = 210)
-    seeText = tkinter.StringVar(value = "1")
-    see = tkinter.Button(frame, image = show, height = 20, width = 20, bg = "#dcdcdc", borderwidth = 0, textvariable = seeText, command = my_show)
-    see.place(x = 430, y = 180)
-    tkinter.Label(frame, text = "Account Type", bg = "#dcdcdc", font = font1).place(x = 210, y = 240)
-    accountTypeText = tkinter.Entry(frame, width = 20)
-    accountTypeText.place(x = 300, y = 240)
-    tkinter.Button(frame, text = "Submit", bg = "#dcdcdc", font = font1, padx = 8, pady = 3, cursor = "hand2", command = check).place(x = 290, y = 280)
-
-def adminHome():
-    # Admin Home Page
-    for widgets in frame.winfo_children():
-        widgets.destroy()
-    global backIcon
-    global userNameText
-    photo = tkinter.PhotoImage(file = "Icons/home.png")
-    root.iconphoto(False, photo)
-    def remove():
-        cursor.execute("delete from user where id like '" + userNameText.get() + "'")
-        connect.commit()
-        adminHome()
-    frame.configure(bg="#f5ffeb")
-    backIcon = tkinter.PhotoImage(file = "Icons/back.png")
-    tkinter.Button(frame, image = backIcon, height = 40, width = 40, bg = "#f5ffeb", borderwidth = 0, cursor = "hand2", command = login).place(x = 10, y = 10)
-    cursor.execute("select * from user")
-    a = cursor.fetchall()
-    x = "Account\t\tPassword\n"
-    for i in a:
-        if i[2].lower() != "a":
-            x += i[0] + "\t\t" + i[1] + "\n"
-    tkinter.Label(frame, text = "Admin Home", bg = "#f5ffeb", font = font).place(x = 270, y = 10)
-    tkinter.Label(frame, text = x, bg = "#f5ffeb", font = font1).place(x = 140, y = 50)
-    tkinter.Label(frame, text = "User Name", bg = "#f5ffeb", font = font1).place(x = 150, y = 200)
-    userNameText = tkinter.Entry(frame, width = 20)
-    userNameText.place(x = 230, y = 200)
-    tkinter.Button(frame, text = "Delete", bg = "#f5ffeb", font = font1, padx = 8, pady = 3, cursor = "hand2", command = remove).place(x = 150, y = 230)
-
-def home():
-    # Home Page
-    for widgets in frame.winfo_children():
-        widgets.destroy()
-    global menuIcon
-    global walletIcon
-    global shoppingIcon
-    global searchIcon
-    global personIcon
-    photo = tkinter.PhotoImage(file = "Icons/home.png")
-    root.iconphoto(False, photo)
-    def menu():
-        # Menu Bar
-        home()
-        global backIcon
-        menuFrame = tkinter.Frame(frame, height = 640, width = 200, bg = "#e6e6e6", borderwidth = "2", highlightbackground = "black", relief = "raised")
-        menuFrame.place(x = 0, y = 0)
-        backIcon = tkinter.PhotoImage(file = "Icons/smallBack.png")
-        tkinter.Button(menuFrame, image = backIcon, height = 24, width = 24, bg = "#e6e6e6", borderwidth = 0, cursor = "hand2", command = home).place(x = 10, y = 10)
-        tkinter.Label(menuFrame, text = "Menu", bg = "#e6e6e6", font = font).place(x = 70, y = 10)
-        tkinter.Button(menuFrame, text = "Recents", bg = "#e6e6e6", font = font1, borderwidth = 0, cursor = "hand2", command = recents).place(x = 50, y = 50)
-    def search():
-        # Search Bar
-        home()
-        global backIcon
-        global companyValue
-        global dataValue
-        global timeValue
-        def check():
-            if companyText.get() == "":
-                tkinter.Label(searchFrame, text = "Please Enter The Company's Name", bg = "#e6e6e6", fg = "red", font = font1).place(x = 18, y = 160)
-            else:
-                stockSeen[companyValue.get().upper()] = [dataValue.get(), timeValue.get()]
-                stock()
-        searchFrame = tkinter.Frame(frame, height = 200, width = 250, bg = "#e6e6e6", borderwidth = "2", highlightbackground = "black",  relief = "raised")
-        searchFrame.place(x = 295, y = 65)
-        backIcon = tkinter.PhotoImage(file = "Icons/smallBack.png")
-        tkinter.Button(searchFrame, image = backIcon, height = 24, width = 24, bg = "#e6e6e6", borderwidth = 0, cursor = "hand2", command = home).place(x = 10, y = 10)
-        tkinter.Label(searchFrame, text = "Search", bg = "#e6e6e6", font = font).place(x = 90, y = 10)
-        tkinter.Label(searchFrame, text = "Company", bg = "#e6e6e6", font = font1).place(x = 10, y = 50)
-        companyValue = tkinter.StringVar()
-        companyText = tkinter.Entry(searchFrame, width = 20, textvariable = companyValue)
-        companyText.place(x = 90, y = 50)
-        tkinter.Label(searchFrame, text = "Data", bg = "#e6e6e6", font = font1).place(x = 10, y = 85)
-        options = ["Open", "High", "Low", "Close", "Volume", "OHLC"]
-        dataValue = tkinter.StringVar()
-        dataValue.set("Open")
-        dataDrop = tkinter.OptionMenu(searchFrame, dataValue, *options)
-        dataDrop.place(x = 90, y = 80)
-        tkinter.Label(searchFrame, text = "Time", bg = "#e6e6e6", font = font1).place(x = 10, y = 120)
-        timeOptions = ["7d", "1mo", "6mo", "12mo", "24mo", "36mo", "max"]
-        timeValue = tkinter.StringVar()
-        timeValue.set("max")
-        timeDrop = tkinter.OptionMenu(searchFrame, timeValue, *timeOptions)
-        timeDrop.place(x = 90, y = 120)
-        tkinter.Button(searchFrame, text = "Submit", bg = "#e6e6e6", font = font1, padx = 5, pady = 1, borderwidth = 0, cursor = "hand2", command = check).place(x = 170, y = 120)
-    def shopping():
-        # Shopping Bar
-        home()
-        global backIcon
-        global companyValue
-        global noOfStocksValue
-        def add():
-            if companyText.get() == "":
-                tkinter.Label(shoppingFrame, text = "Please Enter The Company's Name", bg = "#e6e6e6", fg = "red", font = font1).place(x = 18, y = 150)
-            else:
-                companyNameText = companyValue.get().upper()
-                yfinance.download(companyNameText).to_csv("data.csv", mode = "w")
-                cursor.execute("Select stockList from user where id like '" + userNameValue.get() + "'")
-                x = cursor.fetchall()
-                if x == [(None,)]:
-                    stockList = str()
-                else:
-                    for i in x:
-                        stockList = i[0]
-                stockList += companyValue.get().upper() + "\t" + noOfStocksValue.get() + "\n"
-                cursor.execute("update user set stockList = '" + stockList + "' where id like'" + userNameValue.get() + "'")
-                connect.commit()
-                home()
-        shoppingFrame = tkinter.Frame(frame, height = 190, width = 250, bg = "#e6e6e6", borderwidth = "2", highlightbackground = "black",  relief = "raised")
-        shoppingFrame.place(x = 345, y = 65)
-        backIcon = tkinter.PhotoImage(file = "Icons/smallBack.png")
-        tkinter.Button(shoppingFrame, image = backIcon, background = "#e6e6e6", height = 24, width = 24, borderwidth = 0, cursor = "hand2", command = home).place(x = 10, y = 10)
-        tkinter.Label(shoppingFrame, text = "Purchase", bg = "#e6e6e6", font = font).place(x = 90, y = 10)
-        tkinter.Label(shoppingFrame, text = "Company", bg = "#e6e6e6", font = font1).place(x = 10, y = 50)
-        companyValue = tkinter.StringVar()
-        companyText = tkinter.Entry(shoppingFrame, width = 20, textvariable = companyValue)
-        companyText.place(x = 105, y = 50)
-        tkinter.Label(shoppingFrame, text = "No Of Stocks", bg = "#e6e6e6", font = font1).place(x = 10, y = 80)
-        noOfStocksValue = tkinter.StringVar()
-        noOfStocksText = tkinter.Entry(shoppingFrame, width = 20, textvariable = noOfStocksValue)
-        noOfStocksText.place(x = 105, y = 80)
-        tkinter.Button(shoppingFrame, text = "Purchase", bg = "#e6e6e6", font = font1, padx = 6, pady = 1, cursor = "hand2", command = add).place(x = 120, y = 115)
-    frame.configure(bg = "#f5ffeb")
-    menuIcon = tkinter.PhotoImage(file = "Icons/menu.png")
-    tkinter.Button(frame, image = menuIcon, height = 40, width = 40, bg = "#f5ffeb", borderwidth = 0, cursor = "hand2", command = menu).place(x = 10, y = 10)
-    tkinter.Label(frame, text = "Home", bg = "#f5ffeb", font = font).place(x = 270, y = 10)
-    walletIcon = tkinter.PhotoImage(file = "Icons/wallet.png")
-    tkinter.Button(frame, image = walletIcon, height = 40, width = 40, bg = "#f5ffeb", borderwidth = 0, cursor = "hand2", command = wallet).place(x = 590, y = 10)
-    shoppingIcon = tkinter.PhotoImage(file = "Icons/shopping.png")
-    tkinter.Button(frame, image = shoppingIcon, height = 40, width = 40, bg = "#f5ffeb", borderwidth = 0, cursor = "hand2", command = shopping).place(x = 540, y = 10)
-    searchIcon = tkinter.PhotoImage(file = "Icons/search.png")
-    tkinter.Button(frame, image = searchIcon, height = 40, width = 40, bg = "#f5ffeb", borderwidth = 0, cursor = "hand2", command = search).place(x = 490, y = 10)
-    personIcon = tkinter.PhotoImage(file = "Icons/bigPerson.png")
-    tkinter.Label(frame, image = personIcon, height = 48, width = 48, bg = "#f5ffeb").place(x = 200, y = 70)
-    tkinter.Label(frame, text = "Welcome " + userNameValue.get(), bg = "#f5ffeb", font = Font(size = 20, family = "Comic Sans MS")).place(x = 250, y = 80)
-
-def wallet():
-    # Wallet Page
-    for widgets in frame.winfo_children():
-        widgets.destroy()
-    global backIcon
-    global companyText
-    photo = tkinter.PhotoImage(file = "Icons/accountWallet.png")
-    root.iconphoto(False, photo)
-    def remove():
-        cursor.execute("Select stockList from user where id like '" + userNameValue.get() + "'")
-        a = cursor.fetchall()[0][0]
-        x = str()
-        if a != "":
-            if companyText.get() == "":
-                tkinter.Label(frame, text = "Enter Company Name", bg = "#f5ffeb", fg = "red", font = font1).place(x = 170, y = 370)
-            elif companyText.get().upper() not in a:
-                tkinter.Label(frame, text = "Not In Wallet          ", bg = "#f5ffeb", fg = "red", font = font1).place(x = 170, y = 370)
-            else:
-                b = a.split("\n")
-                b.pop()
-                for i in b:
-                    j = i.split("\t")
-                    if j[0] != companyText.get():
-                        x += j[0] + "/t" + j[1] + "/n"
-                cursor.execute("update user set stockList = '" + x + "' where id like'" + userNameValue.get() + "'")
-                connect.commit()
-                wallet()
-        else:
-            tkinter.Label(frame, text = "Wallet Is Empty            ", bg = "#f5ffeb", fg = "red", font = font1).place(x = 170, y = 370)
-    frame.configure(bg="#f5ffeb")
-    tkinter.Label(frame, text = "Wallet", bg = "#f5ffeb", font = font).place(x = 270, y = 10)
-    backIcon = tkinter.PhotoImage(file = "Icons/back.png")
-    tkinter.Button(frame, image = backIcon, height = 40, width = 40, bg = "#f5ffeb", borderwidth = 0, cursor = "hand2", command = home).place(x = 10, y = 10)
-    cursor.execute("Select stockList from user where id like '" + userNameValue.get() + "'")
-    x = "Company\tNo. Of Stocks\tAmount\tRecommendation\n\n"
-    a = cursor.fetchall()[0][0]
-    if a != None:
-        b = a.split("\n")
-        b.pop()
-        for i in b:
-            j = i.split("\t")
-            z = yfinance.Ticker(j[0]).info
-            k = int(z["currentPrice"] * float(j[1]))
-            l = z["recommendationKey"]
-            x += i + "\t" + str(k) + "\t" + l + "\n"
-    tkinter.Label(frame, text = x, bg = "#f5ffeb", font = Font(family = "ComicSans MS", size = 12)).place(x = 150, y = 50)
-    tkinter.Label(frame, text = "Sell", bg = "#f5ffeb", font = font1).place(x = 150, y = 300)
-    companyText = tkinter.Entry(frame, width = 20)
-    companyText.place(x = 200, y = 300)
-    tkinter.Button(frame, text = "Submit", bg = "#f5ffeb", font = font1, padx = 5, pady = 1, cursor = "hand2", command = remove).place(x = 170, y = 330)
-
-def recents():
-    # Recents Page
-    for widgets in frame.winfo_children():
-        widgets.destroy()
-    global backIcon
-    photo = tkinter.PhotoImage(file="Icons/home.png")
-    root.iconphoto(False, photo)
-    frame.configure(bg = "#f5ffeb")
-    tkinter.Label(frame, text = "Recents", bg = "#f5ffeb", font = font).place(x = 270, y = 10)
-    backIcon = tkinter.PhotoImage(file = "Icons/back.png")
-    tkinter.Button(frame, image = backIcon, height = 40, width = 40, bg = "#f5ffeb", borderwidth = 0, cursor = "hand2", command = home).place(x = 10, y = 10)
-    c = "Company\tData\tTime\n"
-    x = stockSeen
-    for i in x:
-        c += i + "\t" + x[i][0] + "\t" + x[i][1] + "\n"
-    tkinter.Label(frame, text = c, bg = "#f5ffeb", font = Font(family = "ComicSans MS", size = 12)).place(x = 200, y = 50) 
-
-def stock():
-    # Stock Page
-    for widgets in frame.winfo_children():
-        widgets.destroy()
-    global backIcon
-    photo = tkinter.PhotoImage(file = "Icons/graph.png")
-    root.iconphoto(False, photo)
-    frame.configure(bg = "#f5ffeb")
-    backIcon = tkinter.PhotoImage(file = "Icons/back.png")
-    tkinter.Button(frame, image = backIcon, height = 40, width = 40, bg = "#f5ffeb", borderwidth = 0, cursor = "hand2", command = home).place(x = 10, y = 10)
-    company = companyValue.get().upper(); data = dataValue.get(); time = timeValue.get()
-    tkinter.Label(frame, text = company + " - " + data, bg = "#f5ffeb", font = font).place(x = 270, y = 10)
-    stock = yfinance.Ticker(company)
-    info = stock.info
-    tkinter.Label(frame, text = "Industry: " + info["industry"] + "; Sector: " + info["sector"] + "; \nCountry: " + info["city"] + "\tRecommendation: " + info["recommendationKey"], bg = "#f5ffeb", font = font1).place(x = 70, y = 40)
-    if company == companyNameText:
-        df = pd.read_csv("data.csv")
-    else:
-        df = stock.history(period = time)
-    if data == "OHLC":
-        plot = mpf.figure(figsize = (6, 4), dpi = 100)
-        subPlot = plot.add_subplot(111, xlabel = "Time", ylabel = "Value")
-        for tick in subPlot.get_xticklabels():
-            tick.set_rotation(20)
-        for tick in subPlot.get_yticklabels():
-            tick.set_rotation(20)
-        bar = FigureCanvasTkAgg(plot, frame)
-        bar.get_tk_widget().pack(side = tkinter.BOTTOM)
-        mpf.plot(df, type = "candle", ax = subPlot, warn_too_much_data = len(df) + 1)
-    else:
-        plot = plt.Figure(figsize = (6, 4), dpi = 100)
-        subPlot = plot.add_subplot(111, xlabel = "Time", ylabel = "Value")
-        for tick in subPlot.get_xticklabels():
-            tick.set_rotation(20)
-        for tick in subPlot.get_yticklabels():
-            tick.set_rotation(20)
-        bar = FigureCanvasTkAgg(plot, frame)
-        bar.get_tk_widget().pack(side = tkinter.BOTTOM)
-        subPlot.plot(df[data])
-    plot.set_facecolor("#f5ffeb")
-    subPlot.set_facecolor("#f5ffeb")
-
-
-# Each Page Is A Separate Function And The Program Starts With The Login Page
-
-login()
-
-root.mainloop()
+if __name__ == "__main__":
+    app = QApplication(sys.argv)
+    window = StockMarketApp()
+    window.show()
+    sys.exit(app.exec_())
