@@ -23,8 +23,3 @@ A comprehensive stock market analysis application with dark theme, real-time dat
 - **US**: AAPL, MSFT, GOOGL, AMZN, TSLA, NVDA, META, JPM, BAC, V, MA
 - **International**: RELIANCE.NS, TCS.NS, ASML, SAP, BABA, JD, NIO
 - **ETFs**: SPY, QQQ, DIA, XLF, XLK, XLE, GLD, SLV
-
-## Technical Features
-- **No API Keys**: Uses free RSS feeds for news
-- **Guest Mode**: Works without database setup
-- **Custom Charts**: Hand-built candlestick visualization
